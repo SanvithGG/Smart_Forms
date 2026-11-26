@@ -7,11 +7,13 @@ import com.smartforms.backend.entity.Answer;
 import com.smartforms.backend.entity.Branch;
 import com.smartforms.backend.entity.Form;
 import com.smartforms.backend.entity.FormResponse;
+import com.smartforms.backend.entity.Question;
 import com.smartforms.backend.exception.ApiException;
 import com.smartforms.backend.repository.AnswerRepository;
 import com.smartforms.backend.repository.BranchRepository;
 import com.smartforms.backend.repository.FormRepository;
 import com.smartforms.backend.repository.FormResponseRepository;
+import com.smartforms.backend.repository.QuestionRepository;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -29,6 +31,7 @@ public class SubmissionService {
     private final FormResponseRepository formResponseRepository;
     private final AnswerRepository answerRepository;
     private final BranchRepository branchRepository;
+    private final QuestionRepository questionRepository;
     private final BranchConditionEvaluator evaluator;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
@@ -36,11 +39,13 @@ public class SubmissionService {
                               FormResponseRepository formResponseRepository,
                               AnswerRepository answerRepository,
                               BranchRepository branchRepository,
+                              QuestionRepository questionRepository,
                               BranchConditionEvaluator evaluator) {
         this.formRepository = formRepository;
         this.formResponseRepository = formResponseRepository;
         this.answerRepository = answerRepository;
         this.branchRepository = branchRepository;
+        this.questionRepository = questionRepository;
         this.evaluator = evaluator;
     }
 
@@ -68,6 +73,17 @@ public class SubmissionService {
 
         if (response.getStatus() != FormResponse.Status.IN_PROGRESS) {
             throw new ApiException(HttpStatus.CONFLICT, "This response session is no longer in progress");
+        }
+
+        if (req.questionId() == null || req.questionId().isBlank()) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Question ID is required");
+        }
+
+        Question question = questionRepository.findById(req.questionId())
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Question not found"));
+
+        if (!question.getFormId().equals(response.getFormId())) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Question does not belong to this form");
         }
 
         // Persist the answer (update existing answer for question if re-answering, or create new)

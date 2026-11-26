@@ -8,12 +8,14 @@ import com.smartforms.backend.dto.SubmissionDtos.StartResponseRequest;
 import com.smartforms.backend.dto.SubmissionDtos.SubmitAnswerRequest;
 import com.smartforms.backend.entity.Form;
 import com.smartforms.backend.entity.Question;
+import com.smartforms.backend.exception.ApiException;
 import com.smartforms.backend.service.FormService;
 import com.smartforms.backend.service.QuestionService;
 import com.smartforms.backend.service.SubmissionService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.HttpStatus;
 import org.springframework.test.context.ActiveProfiles;
 
 import java.util.List;
@@ -110,5 +112,60 @@ class SubmissionTests {
         ResponseSummaryDto summary2 = submissionService.getSummary(startResult.responseId());
         assertEquals(1, summary2.answers().size(), "There should only be 1 answer for this question");
         assertEquals("2", summary2.answers().get(0).get("value"), "The answer value should be updated to '2'");
+    }
+
+    @Test
+    void testSubmitAnswerRejectsUnknownQuestionIdWithNotFound() {
+        Form form = formService.create(new CreateFormRequest(null, "Unknown Question Form", "Testing unknown question"));
+        Question q1 = questionService.create(new CreateQuestionRequest(
+                form.getId(), "SHORT_TEXT", "Valid Question", null, true,
+                null, 100.0, 100.0, 0
+        ));
+        formService.update(form.getId(), new UpdateFormRequest(
+                null, null, "PUBLISHED", q1.getId()
+        ));
+
+        var startResult = submissionService.start(form.getId(), new StartResponseRequest("anon-user-3"));
+
+        ApiException ex = assertThrows(ApiException.class, () -> submissionService.submitAnswer(
+                startResult.responseId(), new SubmitAnswerRequest("non-existent-question-id", "hello")
+        ));
+        assertEquals(HttpStatus.NOT_FOUND, ex.getStatus());
+
+        ResponseSummaryDto summary = submissionService.getSummary(startResult.responseId());
+        assertTrue(summary.answers().isEmpty());
+        assertEquals("IN_PROGRESS", summary.status());
+    }
+
+    @Test
+    void testSubmitAnswerRejectsQuestionFromDifferentFormWithBadRequest() {
+        Form formA = formService.create(new CreateFormRequest(null, "Form A", "First form"));
+        Question qA = questionService.create(new CreateQuestionRequest(
+                formA.getId(), "SHORT_TEXT", "Form A Question", null, true,
+                null, 100.0, 100.0, 0
+        ));
+        formService.update(formA.getId(), new UpdateFormRequest(
+                null, null, "PUBLISHED", qA.getId()
+        ));
+
+        Form formB = formService.create(new CreateFormRequest(null, "Form B", "Second form"));
+        Question qB = questionService.create(new CreateQuestionRequest(
+                formB.getId(), "SHORT_TEXT", "Form B Question", null, true,
+                null, 100.0, 100.0, 0
+        ));
+        formService.update(formB.getId(), new UpdateFormRequest(
+                null, null, "PUBLISHED", qB.getId()
+        ));
+
+        var startResultA = submissionService.start(formA.getId(), new StartResponseRequest("anon-user-4"));
+
+        ApiException ex = assertThrows(ApiException.class, () -> submissionService.submitAnswer(
+                startResultA.responseId(), new SubmitAnswerRequest(qB.getId(), "cross-form-answer")
+        ));
+        assertEquals(HttpStatus.BAD_REQUEST, ex.getStatus());
+
+        ResponseSummaryDto summary = submissionService.getSummary(startResultA.responseId());
+        assertTrue(summary.answers().isEmpty());
+        assertEquals("IN_PROGRESS", summary.status());
     }
 }
