@@ -4,22 +4,36 @@ import axios from 'axios';
 const ACTUATOR_HEALTH = 'http://localhost:8088/actuator/health';
 
 /**
- * Checks if the Spring Boot backend is healthy and responding
+ * Maps a backend QuestionType enum value to the frontend questionType string.
+ * Keeping this as a pure lookup avoids scattered type checks across the app.
+ */
+const BACKEND_TYPE_TO_FRONTEND = {
+  MCQ: 'single_choice',
+  SHORT_TEXT: 'short_text',
+  LONG_TEXT: 'long_text',
+  RATING: 'rating',
+  YES_NO: 'yes_no',
+  DATE: 'date',
+};
+
+/**
+ * Checks if the Spring Boot backend is healthy and responding.
+ * Tries the actuator health endpoint first (always available) and falls back
+ * to a generic form graph request so the check is not tied to a specific form ID.
  */
 export async function checkBackendHealth() {
+  // Primary: actuator/health — always present, never depends on seeded data
   try {
-    const res = await axiosClient.get('/forms/react-feedback-survey/graph', { timeout: 2500 });
-    if (res.status === 200) {
+    const res = await axios.get(ACTUATOR_HEALTH, { timeout: 2000 });
+    if (res.data && (res.data.status === 'UP' || res.status === 200)) {
       return { online: true, message: 'Spring Boot Backend Live (8088)' };
     }
-  } catch (e) {
-    // Fallback ping check on public API route
+  } catch (_actuatorErr) {
+    // Actuator unreachable — try any authenticated API route as a secondary probe
     try {
-      const res = await axios.get(ACTUATOR_HEALTH, { timeout: 2000 });
-      if (res.data && (res.data.status === 'UP' || res.status === 200)) {
-        return { online: true, message: 'Spring Boot Backend Live (8088)' };
-      }
-    } catch (err) {
+      await axiosClient.get('/forms', { timeout: 2500 });
+      return { online: true, message: 'Spring Boot Backend Live (8088)' };
+    } catch (_apiErr) {
       // offline
     }
   }
@@ -56,7 +70,7 @@ export function convertGraphToSmartForm(graph) {
       id: q.id,
       formId: form.id,
       questionText: q.title,
-      questionType: q.type === 'MCQ' ? 'single_choice' : 'single_choice',
+      questionType: BACKEND_TYPE_TO_FRONTEND[q.type] || 'single_choice',
       level: q.orderIndex || 1,
       isStart: q.id === form.startNodeId,
       options,
