@@ -13,6 +13,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 
 @Service
@@ -33,10 +34,19 @@ public class QuestionService {
         this.formRepository = formRepository;
     }
 
+    /**
+     * Creates a new question after verifying that its parent form exists and its type is valid.
+     */
+    @Transactional
     public Question create(CreateQuestionRequest req) {
+        String formId = Objects.requireNonNull(req.formId(), "Form ID cannot be null");
+        if (!formRepository.existsById(formId)) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "Form not found");
+        }
+
         Question q = new Question();
-        q.setFormId(req.formId());
-        q.setType(Question.Type.valueOf(req.type()));
+        q.setFormId(formId);
+        q.setType(parseQuestionType(req.type()));
         q.setTitle(req.title());
         q.setDescription(req.description());
         q.setRequired(req.required());
@@ -56,9 +66,10 @@ public class QuestionService {
         return questionRepository.findByFormIdOrderByOrderIndexAsc(formId);
     }
 
+    @Transactional
     public Question update(String id, UpdateQuestionRequest req) {
         Question q = get(id);
-        if (req.type() != null) q.setType(Question.Type.valueOf(req.type()));
+        if (req.type() != null) q.setType(parseQuestionType(req.type()));
         if (req.title() != null) q.setTitle(req.title());
         if (req.description() != null) q.setDescription(req.description());
         if (req.required() != null) q.setRequired(req.required());
@@ -67,6 +78,17 @@ public class QuestionService {
         if (req.positionY() != null) q.setPositionY(req.positionY());
         if (req.orderIndex() != null) q.setOrderIndex(req.orderIndex());
         return questionRepository.save(Objects.requireNonNull(q));
+    }
+
+    private Question.Type parseQuestionType(String rawType) {
+        if (rawType == null || rawType.isBlank()) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Question type is required");
+        }
+        try {
+            return Question.Type.valueOf(rawType.trim().toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException ex) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Unsupported question type: " + rawType);
+        }
     }
 
     @Transactional
