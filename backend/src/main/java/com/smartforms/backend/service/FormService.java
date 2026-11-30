@@ -20,6 +20,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 
 @Service
@@ -70,13 +71,52 @@ public class FormService {
         return formRepository.findByWorkspaceId(workspaceId);
     }
 
+    /**
+     * Updates form metadata, status, and starting question after validating inputs and question ownership.
+     */
+    @Transactional
     public Form update(String id, UpdateFormRequest req) {
         Form form = get(id);
-        if (req.title() != null) form.setTitle(req.title());
-        if (req.description() != null) form.setDescription(req.description());
-        if (req.status() != null) form.setStatus(Form.Status.valueOf(req.status()));
-        if (req.startNodeId() != null) form.setStartNodeId(req.startNodeId());
+        if (req.title() != null) {
+            String trimmedTitle = req.title().trim();
+            if (trimmedTitle.isEmpty()) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "Form title cannot be blank");
+            }
+            form.setTitle(trimmedTitle);
+        }
+        if (req.description() != null) {
+            form.setDescription(req.description());
+        }
+        if (req.status() != null) {
+            form.setStatus(parseFormStatus(req.status()));
+        }
+        if (req.startNodeId() != null) {
+            form.setStartNodeId(resolveValidatedStartNodeId(form.getId(), req.startNodeId()));
+        }
         return formRepository.save(Objects.requireNonNull(form));
+    }
+
+    private Form.Status parseFormStatus(String rawStatus) {
+        if (rawStatus.isBlank()) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Form status cannot be blank");
+        }
+        try {
+            return Form.Status.valueOf(rawStatus.trim().toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException ex) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Unsupported form status: " + rawStatus);
+        }
+    }
+
+    private String resolveValidatedStartNodeId(String formId, String rawStartNodeId) {
+        if (rawStartNodeId.isBlank()) {
+            return null;
+        }
+        Question startQuestion = questionRepository.findById(rawStartNodeId.trim())
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Start question not found"));
+        if (!formId.equals(startQuestion.getFormId())) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Start question does not belong to this form");
+        }
+        return startQuestion.getId();
     }
 
     @Transactional
