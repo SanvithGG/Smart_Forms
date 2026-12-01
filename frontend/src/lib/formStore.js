@@ -190,3 +190,63 @@ export function clearAllFormLogic(formId) {
   saveFormToStorage(form)
   return form
 }
+
+/**
+ * Removes a question node from a form while keeping startQuestionId valid
+ * and clearing any branching references targeting the deleted node.
+ */
+export function removeQuestionNode(form, nodeIdToDelete) {
+  if (!form || !form.nodes || !form.nodes[nodeIdToDelete]) {
+    return form
+  }
+
+  const remainingEntries = Object.entries(form.nodes).filter(
+    ([id]) => id !== nodeIdToDelete
+  )
+  if (remainingEntries.length === 0) {
+    return form
+  }
+
+  const remainingIds = remainingEntries.map(([id]) => id)
+  const nextStartQuestionId =
+    !form.startQuestionId ||
+    form.startQuestionId === nodeIdToDelete ||
+    !form.nodes[form.startQuestionId]
+      ? remainingIds[0]
+      : form.startQuestionId
+
+  const cleanedNodes = {}
+  for (const [id, node] of remainingEntries) {
+    const cleanedOptions = Array.isArray(node.options)
+      ? node.options.map((opt) =>
+          opt.nextQuestionId === nodeIdToDelete
+            ? { ...opt, nextQuestionId: null }
+            : opt
+        )
+      : []
+
+    let cleanedLogic = node.logic
+    if (node.logic?.branchingRules) {
+      const updatedRules = { ...node.logic.branchingRules }
+      for (const [optId, targetId] of Object.entries(updatedRules)) {
+        if (targetId === nodeIdToDelete) {
+          updatedRules[optId] = null
+        }
+      }
+      cleanedLogic = { ...node.logic, branchingRules: updatedRules }
+    }
+
+    cleanedNodes[id] = {
+      ...node,
+      isStart: id === nextStartQuestionId,
+      options: cleanedOptions,
+      ...(cleanedLogic !== undefined ? { logic: cleanedLogic } : {}),
+    }
+  }
+
+  return {
+    ...form,
+    startQuestionId: nextStartQuestionId,
+    nodes: cleanedNodes,
+  }
+}

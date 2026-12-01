@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
-import { saveFormToStorage } from '@/lib/formStore';
+import { saveFormToStorage, removeQuestionNode } from '@/lib/formStore';
 import { TypeformNavbar } from '@/components/typeform/TypeformNavbar';
 import { TypeformShareView } from '@/components/typeform/TypeformShareView';
 import { TypeformResultsView } from '@/components/typeform/TypeformResultsView';
@@ -1172,23 +1172,26 @@ export function TypeformAdminApp({
     updateActiveNode({ options: updatedOptions });
   }
 
-  // Delete an entire question node
+  // Delete an entire question node and clean up startQuestionId and dangling branch links
   function handleDeleteNode(nodeIdToDelete) {
-    if (nodeList.length <= 1) {
+    const currentKeys = Object.keys(form.nodes);
+    if (currentKeys.length <= 1 || !form.nodes[nodeIdToDelete]) {
       return; // Keep at least 1 question
     }
 
-    const updatedNodes = { ...form.nodes };
-    delete updatedNodes[nodeIdToDelete];
+    const fallbackId = currentKeys.find((id) => id !== nodeIdToDelete);
 
-    setForm((previous) => ({
-      ...previous,
-      nodes: updatedNodes,
-    }));
+    setForm((previous) => removeQuestionNode(previous, nodeIdToDelete));
 
-    // Select the first remaining question
-    const remainingKeys = Object.keys(updatedNodes);
-    setSelectedNodeId(remainingKeys[0]);
+    if (selectedNodeId === nodeIdToDelete) {
+      setSelectedNodeId(fallbackId);
+    }
+    if (selectedPage === nodeIdToDelete) {
+      setSelectedPage(fallbackId);
+    }
+    if (logicModalQuestionId === nodeIdToDelete) {
+      setLogicModalQuestionId(fallbackId);
+    }
   }
 
   // Add a new custom ending screen
