@@ -112,4 +112,35 @@ class QuestionCreationTests {
                         .content(objectMapper.writeValueAsString(invalidUpdate)))
                 .andExpect(status().isBadRequest());
     }
+
+    @Test
+    void testCreateAndUpdateQuestionTrimTitleAndRejectBlankTitleOnUpdate() throws Exception {
+        Form form = formService.create(new CreateFormRequest(null, "Question Title Validation Form", "desc"));
+
+        CreateQuestionRequest createReq = new CreateQuestionRequest(
+                form.getId(), "SHORT_TEXT", "  Initial Trimmed Title  ", null, false,
+                null, 0.0, 0.0, 0
+        );
+
+        Question created = questionService.create(createReq);
+        org.junit.jupiter.api.Assertions.assertEquals("Initial Trimmed Title", created.getTitle());
+
+        UpdateQuestionRequest blankUpdate = new UpdateQuestionRequest(
+                null, "   ", null, null, null, null, null, null
+        );
+        mockMvc.perform(put("/api/questions/" + created.getId())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(blankUpdate)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Question title cannot be blank"));
+
+        UpdateQuestionRequest validUpdate = new UpdateQuestionRequest(
+                null, "  Updated Trimmed Title  ", null, null, null, null, null, null
+        );
+        mockMvc.perform(put("/api/questions/" + created.getId())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(validUpdate)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.title").value("Updated Trimmed Title"));
+    }
 }

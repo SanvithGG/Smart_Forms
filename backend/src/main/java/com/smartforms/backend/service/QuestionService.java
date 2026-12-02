@@ -35,7 +35,8 @@ public class QuestionService {
     }
 
     /**
-     * Creates a new question after verifying that its parent form exists and its type is valid.
+     * Creates a new question after verifying that its parent form exists, its type is valid,
+     * and its title is non-blank.
      */
     @Transactional
     public Question create(CreateQuestionRequest req) {
@@ -47,7 +48,7 @@ public class QuestionService {
         Question q = new Question();
         q.setFormId(formId);
         q.setType(parseQuestionType(req.type()));
-        q.setTitle(req.title());
+        q.setTitle(normalizeQuestionTitle(req.title()));
         q.setDescription(req.description());
         q.setRequired(req.required());
         q.setOptionsJson(req.optionsJson());
@@ -66,11 +67,14 @@ public class QuestionService {
         return questionRepository.findByFormIdOrderByOrderIndexAsc(formId);
     }
 
+    /**
+     * Updates question fields after validating any provided type and title.
+     */
     @Transactional
     public Question update(String id, UpdateQuestionRequest req) {
         Question q = get(id);
         if (req.type() != null) q.setType(parseQuestionType(req.type()));
-        if (req.title() != null) q.setTitle(req.title());
+        if (req.title() != null) q.setTitle(normalizeQuestionTitle(req.title()));
         if (req.description() != null) q.setDescription(req.description());
         if (req.required() != null) q.setRequired(req.required());
         if (req.optionsJson() != null) q.setOptionsJson(req.optionsJson());
@@ -78,6 +82,13 @@ public class QuestionService {
         if (req.positionY() != null) q.setPositionY(req.positionY());
         if (req.orderIndex() != null) q.setOrderIndex(req.orderIndex());
         return questionRepository.save(Objects.requireNonNull(q));
+    }
+
+    private String normalizeQuestionTitle(String rawTitle) {
+        if (rawTitle == null || rawTitle.isBlank()) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Question title cannot be blank");
+        }
+        return rawTitle.trim();
     }
 
     private Question.Type parseQuestionType(String rawType) {
