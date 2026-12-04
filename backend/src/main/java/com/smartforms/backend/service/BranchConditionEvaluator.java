@@ -23,6 +23,20 @@ public class BranchConditionEvaluator {
 
     private final ObjectMapper objectMapper = new ObjectMapper();
 
+    /**
+     * Returns true when conditionJson represents a default/fallback branch (null, blank, JSON null, or {}).
+     */
+    public boolean isDefaultCondition(String conditionJson) {
+        if (conditionJson == null || conditionJson.isBlank()) {
+            return true;
+        }
+        try {
+            return isEmptyConditionNode(objectMapper.readTree(conditionJson));
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     public boolean matches(String conditionJson, Object answerValue) {
         if (conditionJson == null || conditionJson.isBlank()) {
             return true; // default/fallback edge
@@ -30,6 +44,9 @@ public class BranchConditionEvaluator {
 
         try {
             JsonNode condition = objectMapper.readTree(conditionJson);
+            if (isEmptyConditionNode(condition)) {
+                return true; // default/fallback edge ({})
+            }
             String operator = condition.path("operator").asText("");
 
             return switch (operator) {
@@ -46,6 +63,10 @@ public class BranchConditionEvaluator {
             // Malformed condition never matches; the default edge (if any) will catch it.
             return false;
         }
+    }
+
+    private boolean isEmptyConditionNode(JsonNode condition) {
+        return condition == null || condition.isNull() || (condition.isObject() && condition.isEmpty());
     }
 
     private boolean matchesEquals(JsonNode condition, Object answerValue) {

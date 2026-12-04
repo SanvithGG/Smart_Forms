@@ -108,9 +108,9 @@ public class SubmissionService {
         String nextQuestionId = null;
         boolean matched = false;
 
-        // First pass: conditional edges (non-null condition), in priority order
+        // First pass: conditional edges (non-default condition), in priority order
         for (Branch b : outgoing.stream()
-                .filter(b -> b.getConditionJson() != null && !b.getConditionJson().isBlank())
+                .filter(b -> !evaluator.isDefaultCondition(b.getConditionJson()))
                 .sorted(Comparator.comparing(b -> Objects.requireNonNullElse(b.getPriority(), 0)))
                 .toList()) {
             if (evaluator.matches(b.getConditionJson(), req.value())) {
@@ -123,7 +123,7 @@ public class SubmissionService {
         // Second pass: fallback/default edge if nothing matched
         if (!matched) {
             Branch fallback = outgoing.stream()
-                    .filter(b -> b.getConditionJson() == null || b.getConditionJson().isBlank())
+                    .filter(b -> evaluator.isDefaultCondition(b.getConditionJson()))
                     .findFirst()
                     .orElse(null);
             if (fallback != null) {

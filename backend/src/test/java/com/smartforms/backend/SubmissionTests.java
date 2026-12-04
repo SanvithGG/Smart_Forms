@@ -38,6 +38,9 @@ class SubmissionTests {
     @Autowired
     private com.smartforms.backend.service.BranchService branchService;
 
+    @Autowired
+    private com.smartforms.backend.service.BranchConditionEvaluator branchConditionEvaluator;
+
     @Test
     void testSubmitAndGetSummaryWithNullValueSucceeds() {
         Form form = formService.create(new CreateFormRequest(null, "Optional Answer Form", "Testing null answer values"));
@@ -167,5 +170,55 @@ class SubmissionTests {
         ResponseSummaryDto summary = submissionService.getSummary(startResultA.responseId());
         assertTrue(summary.answers().isEmpty());
         assertEquals("IN_PROGRESS", summary.status());
+    }
+
+    @Test
+    void testEmptyJsonObjectConditionActsAsFallbackBranchAfterConditionalBranches() {
+        assertTrue(branchConditionEvaluator.isDefaultCondition(null));
+        assertTrue(branchConditionEvaluator.isDefaultCondition("   "));
+        assertTrue(branchConditionEvaluator.isDefaultCondition("{}"));
+        assertTrue(branchConditionEvaluator.isDefaultCondition("  {  }  "));
+        assertTrue(branchConditionEvaluator.matches("{}", "any-answer"));
+        assertFalse(branchConditionEvaluator.isDefaultCondition("{\"operator\":\"equals\",\"optionId\":\"1\"}"));
+        assertFalse(branchConditionEvaluator.isDefaultCondition("{invalid-json"));
+
+        Form form = formService.create(new CreateFormRequest(null, "Empty Json Fallback Form", "Testing {} fallback"));
+        Question q1 = questionService.create(new CreateQuestionRequest(
+                form.getId(), "MCQ", "Choose path", null, true,
+                "[{\"id\":\"1\",\"label\":\"Conditional\"},{\"id\":\"2\",\"label\":\"Fallback\"}]",
+                100.0, 100.0, 0
+        ));
+        Question qConditional = questionService.create(new CreateQuestionRequest(
+                form.getId(), "SHORT_TEXT", "Conditional Target", null, false,
+                null, 200.0, 100.0, 1
+        ));
+        Question qFallback = questionService.create(new CreateQuestionRequest(
+                form.getId(), "SHORT_TEXT", "Fallback Target", null, false,
+                null, 200.0, 200.0, 2
+        ));
+
+        // Even with lower priority number (0), {} must behave as a fallback after conditional branch (priority 1)
+        branchService.create(new com.smartforms.backend.dto.BranchDtos.CreateBranchRequest(
+                form.getId(), q1.getId(), qFallback.getId(), "{}", 0
+        ));
+        branchService.create(new com.smartforms.backend.dto.BranchDtos.CreateBranchRequest(
+                form.getId(), q1.getId(), qConditional.getId(), "{\"operator\":\"equals\",\"optionId\":\"1\"}", 1
+        ));
+
+        formService.update(form.getId(), new UpdateFormRequest(null, null, "PUBLISHED", q1.getId()));
+
+        var conditionalSession = submissionService.start(form.getId(), new StartResponseRequest("cond-user"));
+        var condNext = submissionService.submitAnswer(
+                conditionalSession.responseId(), new SubmitAnswerRequest(q1.getId(), "1")
+        );
+        assertFalse(condNext.completed());
+        assertEquals(qConditional.getId(), condNext.nextQuestionId());
+
+        var fallbackSession = submissionService.start(form.getId(), new StartResponseRequest("fallback-user"));
+        var fallbackNext = submissionService.submitAnswer(
+                fallbackSession.responseId(), new SubmitAnswerRequest(q1.getId(), "2")
+        );
+        assertFalse(fallbackNext.completed());
+        assertEquals(qFallback.getId(), fallbackNext.nextQuestionId());
     }
 }
