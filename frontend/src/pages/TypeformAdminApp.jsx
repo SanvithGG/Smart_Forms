@@ -966,7 +966,12 @@ export function TypeformAdminApp({
 
   // Logic jump modal state
   const [isLogicModalOpen, setIsLogicModalOpen] = useState(false);
-  const [logicModalQuestionId, setLogicModalQuestionId] = useState('q1');
+  const [logicModalQuestionId, setLogicModalQuestionId] = useState(() => {
+    if (initialForm.startQuestionId && initialForm.nodes?.[initialForm.startQuestionId]) {
+      return initialForm.startQuestionId;
+    }
+    return Object.keys(initialForm.nodes || {})[0] || 'q1';
+  });
 
   // Image upload section toggle inside the inspector
   const [showImageSection, setShowImageSection] = useState(false);
@@ -1372,7 +1377,7 @@ export function TypeformAdminApp({
                 onDeleteQuestion={handleDeleteNode}
                 onOpenAddModal={() => setShowAddModal(true)}
                 onOpenLogicModal={() => {
-                  setLogicModalQuestionId(selectedNodeId || 'q1');
+                  setLogicModalQuestionId(activeNode.id);
                   setIsLogicModalOpen(true);
                 }}
                 endings={endings}

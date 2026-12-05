@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { X, Trash2, ChevronDown, EyeOff, GitBranch, Calculator, HelpCircle, AlertTriangle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { updateQuestionLogic, clearAllFormLogic } from '@/lib/formStore';
@@ -42,8 +42,11 @@ function LogicRuleRow({ icon: Icon, label, infoTooltip, rulesCount = 0, isExpand
     </div>);
 }
 export function QuestionLogicModal({ isOpen, onClose, form, initialQuestionId, onSave, }) {
-    const nodeList = Object.values(form.nodes);
-    const [selectedQuestionId, setSelectedQuestionId] = useState(initialQuestionId || nodeList[0]?.id || 'q1');
+    const nodes = useMemo(() => form?.nodes || {}, [form?.nodes]);
+    const nodeList = useMemo(() => Object.values(nodes), [nodes]);
+    const [selectedQuestionId, setSelectedQuestionId] = useState(() =>
+        initialQuestionId && nodes[initialQuestionId] ? initialQuestionId : nodeList[0]?.id || ''
+    );
     const [expandedRows, setExpandedRows] = useState({
         hide: false,
         branching: true, // Default open branching
@@ -51,18 +54,44 @@ export function QuestionLogicModal({ isOpen, onClose, form, initialQuestionId, o
     });
     const [confirmDeleteAll, setConfirmDeleteAll] = useState(false);
     const [isDirty, setIsDirty] = useState(false);
+    const wasOpenRef = useRef(false);
+    const prevInitialIdRef = useRef(initialQuestionId);
+
+    // Sync selected question when modal opens, initialQuestionId changes, or current selection is invalid
+    useEffect(() => {
+        const justOpened = isOpen && !wasOpenRef.current;
+        const initialChanged = initialQuestionId !== prevInitialIdRef.current;
+        wasOpenRef.current = isOpen;
+        prevInitialIdRef.current = initialQuestionId;
+
+        if (!isOpen)
+            return;
+
+        if (justOpened || initialChanged || !nodes[selectedQuestionId]) {
+            const nextId = initialQuestionId && nodes[initialQuestionId]
+                ? initialQuestionId
+                : nodeList[0]?.id || '';
+            if (nextId !== selectedQuestionId) {
+                setSelectedQuestionId(nextId);
+            }
+            if (justOpened) {
+                setConfirmDeleteAll(false);
+            }
+        }
+    }, [isOpen, initialQuestionId, nodes, nodeList, selectedQuestionId]);
+
     // Local rule state for selected question
-    const selectedNode = form.nodes[selectedQuestionId] || nodeList[0];
+    const selectedNode = nodes[selectedQuestionId] || nodeList[0] || null;
     const [hiddenChoices, setHiddenChoices] = useState([]);
     const [branchingRules, setBranchingRules] = useState({});
     const [calculations, setCalculations] = useState({});
     // Sync selected question state when selection changes or modal opens
     useEffect(() => {
-        if (selectedNode) {
+        if (isOpen && selectedNode) {
             setHiddenChoices(selectedNode.logic?.hiddenChoices || []);
             // Initialize branching rules from existing node options / logic
             const initialBranching = {};
-            selectedNode.options.forEach((opt) => {
+            (selectedNode.options || []).forEach((opt) => {
                 initialBranching[opt.id] = opt.nextQuestionId ?? null;
             });
             if (selectedNode.logic?.branchingRules) {
@@ -72,8 +101,8 @@ export function QuestionLogicModal({ isOpen, onClose, form, initialQuestionId, o
             setCalculations(selectedNode.logic?.calculations || {});
             setIsDirty(false);
         }
-    }, [selectedQuestionId, form, selectedNode]);
-    if (!isOpen)
+    }, [isOpen, selectedNode]);
+    if (!isOpen || !selectedNode)
         return null;
     // Helper to count active rules for a node
     const getNodeRulesCount = (node) => {
@@ -116,7 +145,7 @@ export function QuestionLogicModal({ isOpen, onClose, form, initialQuestionId, o
         });
     };
     const handleSave = () => {
-        const updatedForm = updateQuestionLogic(form.id, selectedQuestionId, {
+        const updatedForm = updateQuestionLogic(form.id, selectedNode.id, {
             hiddenChoices,
             branchingRules,
             calculations,
@@ -155,7 +184,7 @@ export function QuestionLogicModal({ isOpen, onClose, form, initialQuestionId, o
           {/* Question List */}
           <div className="flex-1 overflow-y-auto p-3 space-y-2">
             {nodeList.map((node, idx) => {
-            const isSelected = node.id === selectedQuestionId;
+            const isSelected = node.id === selectedNode.id;
             const rulesCount = getNodeRulesCount(node);
             return (<div key={node.id} onClick={() => setSelectedQuestionId(node.id)} className={`group flex flex-col p-3 rounded-xl border transition-all cursor-pointer ${isSelected
                     ? 'bg-card border-accent-route ring-1 ring-accent-route/30 shadow-xs'
