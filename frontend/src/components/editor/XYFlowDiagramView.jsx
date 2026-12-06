@@ -129,8 +129,15 @@ export function XYFlowDiagramView({ form, onUpdateForm, onSelectNodeForEdit, }) 
         });
         return { initialNodes: generatedNodes, initialEdges: generatedEdges };
     }, [form]);
-    const [nodes, , onNodesChange] = useNodesState(initialNodes);
+    const [nodes, setNodes, onNodesChange] = useNodesState(initialNodes);
     const [edges, setEdges, onEdgesChange] = useEdgesState(initialEdges);
+
+    // Keep ReactFlow nodes & edges synchronized when form nodes or branching targets change
+    useEffect(() => {
+        setNodes(initialNodes);
+        setEdges(initialEdges);
+    }, [initialNodes, initialEdges, setNodes, setEdges]);
+
     const onConnect = useCallback((params) => setEdges((eds) => addEdge(params, eds)), [setEdges]);
     const editingNode = activeEditNodeId ? form.nodes[activeEditNodeId] : null;
     // Handlers for quick editing inside drawer
