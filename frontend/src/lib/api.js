@@ -1,7 +1,4 @@
 import axiosClient from './axiosClient';
-import axios from 'axios';
-
-const ACTUATOR_HEALTH = 'http://localhost:8088/actuator/health';
 
 /**
  * Maps a backend QuestionType enum value to the frontend questionType string.
@@ -18,24 +15,20 @@ const BACKEND_TYPE_TO_FRONTEND = {
 
 /**
  * Checks if the Spring Boot backend is healthy and responding.
- * Tries the actuator health endpoint first (always available) and falls back
- * to a generic form graph request so the check is not tied to a specific form ID.
+ * Queries GET /forms?workspaceId=default-ws, which returns 200 OK even when
+ * no forms exist, avoiding actuator or seeded-form dependencies.
  */
 export async function checkBackendHealth() {
-  // Primary: actuator/health — always present, never depends on seeded data
   try {
-    const res = await axios.get(ACTUATOR_HEALTH, { timeout: 2000 });
-    if (res.data && (res.data.status === 'UP' || res.status === 200)) {
+    const res = await axiosClient.get('/forms', {
+      params: { workspaceId: 'default-ws' },
+      timeout: 2500,
+    });
+    if (res.status === 200) {
       return { online: true, message: 'Spring Boot Backend Live (8088)' };
     }
-  } catch (_actuatorErr) {
-    // Actuator unreachable — try any authenticated API route as a secondary probe
-    try {
-      await axiosClient.get('/forms', { timeout: 2500 });
-      return { online: true, message: 'Spring Boot Backend Live (8088)' };
-    } catch (_apiErr) {
-      // offline
-    }
+  } catch (_apiErr) {
+    // offline
   }
   return { online: false, message: 'Local Storage Mode (Backend Offline)' };
 }
