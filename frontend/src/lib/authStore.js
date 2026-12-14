@@ -62,6 +62,20 @@ export function isAuthenticated() {
 }
 
 /**
+ * Normalizes a backend AuthResponse DTO into the local user shape and stores credentials.
+ * Reads `displayName` from AuthDtos.AuthResponse (falling back to `name` or provided default).
+ */
+function persistBackendAuth(data, { fallbackId, fallbackDisplayName, fallbackEmail }) {
+  const user = {
+    id: data.userId || fallbackId,
+    displayName: data.displayName || data.name || fallbackDisplayName,
+    email: data.email || fallbackEmail,
+  };
+  setStoredAuth(user, data.token);
+  return { success: true, user, mode: 'backend' };
+}
+
+/**
  * Authenticates user via Spring Boot backend or local fallback
  */
 export async function loginUser({ email, password }) {
@@ -76,13 +90,11 @@ export async function loginUser({ email, password }) {
     }, { timeout: 2500 });
 
     if (res.data && res.data.token) {
-      const user = {
-        id: res.data.userId || 'usr_backend',
-        displayName: res.data.name || cleanEmail.split('@')[0],
-        email: res.data.email || cleanEmail,
-      };
-      setStoredAuth(user, res.data.token);
-      return { success: true, user, mode: 'backend' };
+      return persistBackendAuth(res.data, {
+        fallbackId: 'usr_backend',
+        fallbackDisplayName: cleanEmail.split('@')[0],
+        fallbackEmail: cleanEmail,
+      });
     }
   } catch (err) {
     // Backend offline or invalid - continue to graceful fallback
@@ -122,13 +134,11 @@ export async function registerUser({ displayName, email, password }) {
     }, { timeout: 2500 });
 
     if (res.data && res.data.token) {
-      const user = {
-        id: res.data.userId || 'usr_registered',
-        displayName: res.data.name || cleanName,
-        email: res.data.email || cleanEmail,
-      };
-      setStoredAuth(user, res.data.token);
-      return { success: true, user, mode: 'backend' };
+      return persistBackendAuth(res.data, {
+        fallbackId: 'usr_registered',
+        fallbackDisplayName: cleanName,
+        fallbackEmail: cleanEmail,
+      });
     }
   } catch (err) {
     console.warn('Backend register unavailable, registering locally:', err.message);
